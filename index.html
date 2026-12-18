@@ -1,0 +1,299 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>NFC Card Reader</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f1f5f9;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 450px;
+            margin: 30px auto;
+            background: white;
+            padding: 24px;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px #00000010;
+        }
+
+        h2, .subtitle {
+            text-align: center;
+        }
+
+        .subtitle {
+            color: #64748b;
+            font-size: 14px;
+        }
+
+        .status {
+            background: #e2e8f0;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            margin: 20px 0;
+        }
+
+        .success {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .result {
+            background: #f8fafc;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+
+        label {
+            font-size: 13px;
+            color: #64748b;
+        }
+
+        .value {
+            font-size: 20px;
+            font-weight: bold;
+            margin-top: 8px;
+            overflow-wrap: anywhere;
+        }
+
+        #decimalValue {
+            color: #15803d;
+            font-size: 28px;
+        }
+
+        button {
+            width: 100%;
+            border: none;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 16px;
+            margin-top: 10px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-start {
+            background: #2563eb;
+            color: white;
+        }
+
+        .btn-stop {
+            background: #dc2626;
+            color: white;
+        }
+
+        .btn-copy {
+            background: #e2e8f0;
+            color: #334155;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h2>📱 NFC Card Reader</h2>
+
+    <p class="subtitle">
+        Little Endian Decimal Converter
+    </p>
+
+    <div id="status" class="status">
+        Ready to scan
+    </div>
+
+    <div class="result">
+        <label>Original UID (HEX)</label>
+        <div id="originalUID" class="value">-</div>
+    </div>
+
+    <div class="result">
+        <label>Little Endian (HEX)</label>
+        <div id="littleEndianHex" class="value">-</div>
+    </div>
+
+    <div class="result">
+        <label>Little Endian (Decimal)</label>
+        <div id="decimalValue" class="value">-</div>
+
+        <button class="btn-copy" onclick="copyValue()">
+            Copy Decimal Value
+        </button>
+    </div>
+
+    <button id="btnStart"
+            class="btn-start"
+            onclick="startScan()">
+        Start Scanning
+    </button>
+
+    <button id="btnStop"
+            class="btn-stop"
+            onclick="stopScan()" disabled>
+        Stop Scanning
+    </button>
+
+</div>
+
+<script>
+
+    let controller = null;
+    let ndef = null;
+
+    function setStatus(message, type = "") {
+        const status = document.getElementById("status");
+
+        status.textContent = message;
+        status.className = "status " + type;
+    }
+
+    async function startScan() {
+
+        if (!("NDEFReader" in window)) {
+            setStatus(
+                "Web NFC is not supported on this browser.",
+                "error"
+            );
+            return;
+        }
+
+        if (window.self !== window.top) {
+            setStatus(
+                "NFC requires a top-level webpage.",
+                "error"
+            );
+            return;
+        }
+
+        document.getElementById("btnStart").disabled = true;
+
+        try {
+
+            controller = new AbortController();
+            ndef = new NDEFReader();
+
+            ndef.onreading = function(event) {
+
+                const uid = event.serialNumber;
+
+                if (!uid) {
+                    setStatus("Card UID is unavailable.", "error");
+                    return;
+                }
+
+                const hex = uid.replace(/[:-]/g, "");
+
+                if (!/^(?:[0-9a-fA-F]{2})+$/.test(hex)) {
+                    setStatus("Invalid card UID.", "error");
+                    return;
+                }
+
+                // Split UID into individual bytes
+                const bytes = hex.match(/.{2}/g);
+
+                // Reverse byte order (Little Endian)
+                const littleEndianHex = bytes
+                    .reverse()
+                    .join("")
+                    .toUpperCase();
+
+                // Convert HEX to decimal
+                const decimalValue = BigInt(
+                    "0x" + littleEndianHex
+                ).toString(10);
+
+                document.getElementById("originalUID")
+                    .textContent = uid.toUpperCase();
+
+                document.getElementById("littleEndianHex")
+                    .textContent = littleEndianHex;
+
+                document.getElementById("decimalValue")
+                    .textContent = decimalValue;
+
+                setStatus(
+                    "Card successfully detected!",
+                    "success"
+                );
+            };
+
+            ndef.onreadingerror = function() {
+                setStatus(
+                    "Unable to read this NFC card. Try again.",
+                    "error"
+                );
+            };
+
+            await ndef.scan({
+                signal: controller.signal
+            });
+
+            setStatus("Scanning... Tap your NFC card.");
+
+            document.getElementById("btnStop").disabled = false;
+
+        } catch (error) {
+
+            setStatus(error.message, "error");
+
+            document.getElementById("btnStart").disabled = false;
+            document.getElementById("btnStop").disabled = true;
+        }
+    }
+
+    function stopScan() {
+
+        if (controller) {
+            controller.abort();
+            controller = null;
+        }
+
+        setStatus("Scanning stopped.");
+
+        document.getElementById("btnStart").disabled = false;
+        document.getElementById("btnStop").disabled = true;
+    }
+
+    async function copyValue() {
+
+        const value = document
+            .getElementById("decimalValue").textContent;
+
+        if (value === "-") return;
+
+        try {
+            await navigator.clipboard.writeText(value);
+            setStatus("Decimal value copied!", "success");
+        } catch (error) {
+            setStatus("Unable to copy value.", "error");
+        }
+    }
+
+</script>
+
+</body>
+</html>
